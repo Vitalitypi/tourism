@@ -24,6 +24,33 @@ class StandardScaler:
         return (data * self.std) + self.mean
 
 
+class StandardLogScaler:
+    """支持 log1p 变换的标准化器
+    变换顺序: log1p -> 标准化
+    逆变换顺序: 反标准化 -> expm1
+    """
+    def __init__(self, mean, std, use_log1p=True):
+        self.mean = mean
+        self.std = std
+        self.use_log1p = use_log1p
+
+    def transform(self, data):
+        if self.use_log1p:
+            data = np.log1p(data) if isinstance(data, np.ndarray) else torch.log1p(data)
+        return (data - self.mean) / self.std
+
+    def inverse_transform(self, data):
+        if type(data) == torch.Tensor and type(self.mean) == np.ndarray:
+            self.std = torch.from_numpy(self.std).to(data.device).type(data.dtype)
+            self.mean = torch.from_numpy(self.mean).to(data.device).type(data.dtype)
+        data = (data * self.std) + self.mean
+        if self.use_log1p:
+            data = torch.expm1(data) if isinstance(data, torch.Tensor) else np.expm1(data)
+            # 防止数值误差产生负值
+            data = torch.clamp(data, min=0) if isinstance(data, torch.Tensor) else np.maximum(data, 0)
+        return data
+
+
 class MinMax01Scaler:
     def __init__(self, min, max):
         self.min = min

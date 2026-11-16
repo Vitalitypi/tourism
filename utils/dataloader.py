@@ -5,7 +5,7 @@ import pandas as pd
 import torch
 import datetime as dt
 from datetime import datetime
-from utils.norm import StandardScaler
+from utils.norm import StandardScaler,StandardLogScaler
 
 def get_tod(periods,time_stamps,num_nodes,out_steps=12):
     tod = np.zeros((time_stamps, num_nodes, 2))
@@ -56,9 +56,10 @@ def get_dataloader_tourism(dataset, batch_size=64, val_ratio=0.2, test_ratio=0.2
     data = np.concatenate([data,time_features[...,:2]],axis=-1)
 
     # normalize data(only normalize the first dimension data)
-    mean = data[..., 0].mean()
-    std = data[..., 0].std()
-    scaler = StandardScaler(mean, std)
+    log_data = np.log1p(data[..., 0])
+    mean = log_data.mean()      # ≈ 6.5
+    std = log_data.std()        # ≈ 1.8
+    scaler = StandardLogScaler(mean, std)
     data[..., 0] = scaler.transform(data[..., 0])
 
     # spilit dataset by days or by ratio
