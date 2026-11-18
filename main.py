@@ -6,7 +6,7 @@ import argparse
 import configparser
 from datetime import datetime
 from model.MSTAGNN import Network
-
+from model.DDGCRN import DDGCRN
 from trainer import Trainer
 from utils.util import init_seed
 from utils.dataloader import get_dataloader_pems,get_dataloader_railway,get_dataloader_tourism
@@ -53,12 +53,12 @@ args.add_argument('--dataset', default='tourism01', type=str)
 args.add_argument('--mode', default='train', type=str)
 args.add_argument('--device', default='cuda:1', type=str, help='indices of GPUs')
 args.add_argument('--debug', default='False', type=eval)
-args.add_argument('--model', default='MGSTGNN', type=str)
+args.add_argument('--model', default='DDGCRN', type=str)
 args.add_argument('--cuda', default=True, type=bool)
 args1 = args.parse_args()
 
 #get configuration
-config_file = './config/{}.conf'.format(args1.dataset)
+config_file = './config/DDGCRN_{}.conf'.format(args1.dataset)
 #print('Read configuration file: %s' % (config_file))
 config = configparser.ConfigParser()
 config.read(config_file)
@@ -123,7 +123,11 @@ else:
     args.device = 'cpu'
 
 #init model
-model = Network(args)
+model = None
+if args.model=='DDGCRN':
+    model = DDGCRN(args)
+else:
+    model = Network(args)
 model = model.to(args.device)
 model = init_model(model)
 
@@ -176,7 +180,7 @@ trainer = Trainer(args,
 if args.mode == 'train':
     trainer.train()
 elif args.mode == 'test':
-    model.load_state_dict(torch.load('./trained/{}/best_model.pth'.format(args.dataset)))
+    model.load_state_dict(torch.load('./trained/{}/{}/best_model.pth'.format(args.dataset,args.model)))
     print("Load saved model")
     trainer.test(model, trainer.args, test_loader, scaler, trainer.logger)
 else:

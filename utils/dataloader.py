@@ -45,7 +45,7 @@ def get_tod_dow(dataset,time_stamps,num_nodes,periods,out_steps=12):
 
 def get_dataloader_tourism(dataset, batch_size=64, val_ratio=0.2, test_ratio=0.2, in_steps=12, out_steps=12, periods=288):
     # load data
-    data = np.load('./dataset/{}/{}.npz'.format(dataset, dataset))['load'][:,:,:1]#(t,n)
+    data = np.load('./dataset/{}/{}.npz'.format(dataset, dataset))['load'][:,:,:3]#(t,n)
     data = data.astype(np.float32)
     # print the shape of data
     print(data.shape)
@@ -53,7 +53,7 @@ def get_dataloader_tourism(dataset, batch_size=64, val_ratio=0.2, test_ratio=0.2
     # tods = get_tod(periods,time_stamps,num_nodes)
     time_features = get_tod_dow(dataset,time_stamps,num_nodes,periods)
     # concatenate all data
-    data = np.concatenate([data,time_features[...,:2]],axis=-1)
+    # data = np.concatenate([data,time_features[...,:2]],axis=-1)
 
     # normalize data(only normalize the first dimension data)
     log_data = np.log1p(data[..., 0])
@@ -61,6 +61,26 @@ def get_dataloader_tourism(dataset, batch_size=64, val_ratio=0.2, test_ratio=0.2
     std = log_data.std()        # ≈ 1.8
     scaler = StandardLogScaler(mean, std)
     data[..., 0] = scaler.transform(data[..., 0])
+    data[..., 1] = data[..., 1]/periods
+    # 景点容量
+    capacity = np.load('./dataset/{}/{}.npz'.format(dataset, dataset))['capacity']#(n)
+    capacity = capacity.astype(np.float32)
+    # 处理 4 个 0 值：用非零中位数填充
+    median_cap = np.median(capacity[capacity > 0])
+    capacity_clean = np.where(capacity == 0, median_cap, capacity)
+    # log1p 归一化
+    cap_norm = (np.log1p(capacity_clean) - np.log1p(capacity_clean).mean()) / np.log1p(capacity_clean).std()
+    # 堆叠到 (4032, 283, 3) -> (4032, 283, 4)
+    cap_feature = cap_norm.reshape(1, data.shape[1], 1).repeat(data.shape[0], axis=0)
+    # concatenate all data
+    data = np.concatenate([data,cap_feature],axis=-1)
+    # # 景点指数
+    # wxindex = np.load('./dataset/{}/{}.npz'.format(dataset, dataset))['wxindex'][:,:,:2]#(n)
+    # wxindex = wxindex.astype(np.float32)
+    # # 归一化
+    # wxindex_norm = (wxindex - wxindex.mean()) / wxindex.std()
+    # # 堆叠到 (4032, 283, 4) -> (4032, 283, 6)
+    # data = np.concatenate([data, wxindex_norm],axis=-1)
 
     # spilit dataset by days or by ratio
     data_train, data_val, data_test = split_data_by_ratio(data, val_ratio, test_ratio)

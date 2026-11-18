@@ -1,0 +1,8 @@
+20261116200245:
+    Average Horizon, MAE: 75.2045, RMSE: 297.3109, MAPE: 26.7479%
+
+20261117201626:
+    Average Horizon, MAE: 71.9679, RMSE: 297.2485, MAPE: 25.7340%
+
+/home/qwh/zlp/DDGCRN/experiments/tourism01/20261118085138/run.log
+    Average Horizon, MAE: 71.4684, RMSE: 294.8026, MAPE: 0.2673
