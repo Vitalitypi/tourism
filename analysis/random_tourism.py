@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import os
-path = "../exps/logs/tourism01/20261118101022/"
+path = "./exps/logs/tourism01/20261118101022/"
 
 # 加载数据
 pred = np.load(path+"/tourism01_pred.npy").squeeze()  # (783, 12, 283)
@@ -9,7 +9,7 @@ true = np.load(path+"/tourism01_true.npy").squeeze()  # (783, 12, 283)
 
 # 随机选择一个景区
 np.random.seed(42)
-spot_idx = np.random.randint(0, pred.shape[2])
+spot_idx = 0
 print(f"随机选择景区索引: {spot_idx}")
 
 # 提取该景区数据并重构时间序列

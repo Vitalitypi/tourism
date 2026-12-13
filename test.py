@@ -1,6 +1,3 @@
-import numpy as np
-
-data = np.load("./dataset/tourism01/tourism01.npz")
-
-
-print(data['load'][:1000,100,0])
+import torch
+print(torch.__version__)          # 看版本号后缀是否有 +cpu
+print(torch.cuda.is_available())  # 大概率返回 False

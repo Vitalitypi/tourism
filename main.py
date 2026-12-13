@@ -7,6 +7,8 @@ import configparser
 from datetime import datetime
 from model.MSTAGNN import Network
 from model.DDGCRN import DDGCRN
+from model.TourGNN import TourGNN
+
 from trainer import Trainer
 from utils.util import init_seed
 from utils.dataloader import get_dataloader_pems,get_dataloader_railway,get_dataloader_tourism
@@ -49,16 +51,16 @@ def init_model(model):
 
 #parser
 args = argparse.ArgumentParser(description='arguments')
-args.add_argument('--dataset', default='tourism01', type=str)
+args.add_argument('--dataset', default='tourism02', type=str)
 args.add_argument('--mode', default='train', type=str)
 args.add_argument('--device', default='cuda:1', type=str, help='indices of GPUs')
 args.add_argument('--debug', default='False', type=eval)
-args.add_argument('--model', default='DDGCRN', type=str)
+args.add_argument('--model', default='TourGNN', type=str)
 args.add_argument('--cuda', default=True, type=bool)
 args1 = args.parse_args()
 
 #get configuration
-config_file = './config/DDGCRN_{}.conf'.format(args1.dataset)
+config_file = './config/{}_{}.conf'.format(args1.model, args1.dataset)
 #print('Read configuration file: %s' % (config_file))
 config = configparser.ConfigParser()
 config.read(config_file)
@@ -126,6 +128,8 @@ else:
 model = None
 if args.model=='DDGCRN':
     model = DDGCRN(args)
+elif args.model=='TourGNN':
+    model = TourGNN(args)
 else:
     model = Network(args)
 model = model.to(args.device)
@@ -166,7 +170,8 @@ if args.lr_decay:
 #config log path
 current_time = datetime.now().strftime('%Y%m%d%H%M%S')
 current_dir = os.path.dirname(os.path.realpath(__file__))
-log_dir = os.path.join(current_dir,'exps/logs', args.dataset, current_time)
+state = "No"
+log_dir = os.path.join(current_dir,'exps/logs', args.dataset+"_"+state, args.model, current_time)
 args.log_dir = log_dir
 
 #start training
