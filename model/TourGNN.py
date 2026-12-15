@@ -5,6 +5,60 @@ from torch import nn
 import torch.nn.functional as F
 import torch
 
+class AttentionLayer(nn.Module):
+    """Perform attention across the -2 dim (the -1 dim is `model_dim`).
+
+    Make sure the tensor is permuted to correct shape before attention.
+
+    E.g.
+    - Input shape (batch_size, in_steps, num_nodes, model_dim).
+    - Then the attention will be performed across the nodes.
+
+    Also, it supports different src and tgt length.
+
+    But must `src length == K length == V length`.
+
+    """
+
+    def __init__(self, model_dim, num_heads=8, mask=False):
+        super().__init__()
+
+        self.model_dim = model_dim
+        self.num_heads = num_heads
+        self.mask = mask
+
+        self.head_dim = model_dim // num_heads
+
+    def forward(self, query, key, value):
+        batch_size = query.shape[0]
+        tgt_length = query.shape[-2]
+        src_length = key.shape[-2]
+        # Qhead, Khead, Vhead (num_heads * batch_size, ..., length, head_dim)
+        query = torch.cat(torch.split(query, self.head_dim, dim=-1), dim=0)
+        key = torch.cat(torch.split(key, self.head_dim, dim=-1), dim=0)
+        value = torch.cat(torch.split(value, self.head_dim, dim=-1), dim=0)
+
+        key = key.transpose(
+            -1, -2
+        )  # (num_heads * batch_size, ..., head_dim, src_length)
+
+        attn_score = (
+                             query @ key
+                     ) / self.head_dim ** 0.5  # (num_heads * batch_size, ..., tgt_length, src_length)
+
+        if self.mask:
+            mask = torch.ones(
+                tgt_length, src_length, dtype=torch.bool, device=query.device
+            ).tril()  # lower triangular part of the matrix
+            attn_score.masked_fill_(~mask, -torch.inf)  # fill in-place
+
+        attn_score = torch.softmax(attn_score, dim=-1)
+        out = attn_score @ value  # (num_heads * batch_size, ..., tgt_length, head_dim)
+        out = torch.cat(
+            torch.split(out, batch_size, dim=0), dim=-1
+        )  # (batch_size, ..., tgt_length, head_dim * num_heads = model_dim)
+
+        return out
 
 class Encoder(nn.Module):
     def __init__(
@@ -230,33 +284,9 @@ class TAGCM(nn.Module):
     def __init__(self, dim_in, dim_out, dim_embed, num_nodes, kernel, num_heads=4, mask=False, dropout=0.1):
         super(TAGCM, self).__init__()
         self.gcn = DSTGCM(dim_in, dim_out, dim_embed, num_nodes, kernel)
-
-    def forward(self, x, states, embeddings):
-        '''
-        :param x:
-            b,n,di
-        :param states:
-            b,n,t,do
-        :param embeddings:
-            [(n,de),(b,de)]
-        :return:
-            b,n,d
-        '''
-        # 首先通过1个GCN将x维度升至dim_hidden
-        return self.gcn(x, embeddings)  # b,kernel,n,do
-        # residual = x
-        # state = self.attn(self.norm(x.transpose(1, 2)), states, states).transpose(1, 2)
-        # state = residual + self.dropout(state)  # b,kernel,n,do
-        # return state
-
-class TAGCMWOIF(nn.Module):
-    def __init__(self, dim_in, dim_out, dim_embed, num_nodes, kernel, num_heads=4, mask=False, dropout=0.1):
-        super(TAGCMWOIF, self).__init__()
-        self.gcn = DSTGCM(dim_in, dim_out, dim_embed, num_nodes, kernel)
-        # self.attn = AttentionLayer(dim_out, num_heads, mask)
-        # self.dropout = nn.Dropout(dropout)
-        # self.norm = nn.LayerNorm(dim_out)
-
+        self.attn = AttentionLayer(dim_out, num_heads, mask)
+        self.dropout = nn.Dropout(dropout)
+        self.norm = nn.LayerNorm(dim_out)
     def forward(self, x, states, embeddings):
         '''
         :param x:
@@ -270,67 +300,10 @@ class TAGCMWOIF(nn.Module):
         '''
         # 首先通过1个GCN将x维度升至dim_hidden
         x = self.gcn(x, embeddings)  # b,kernel,n,do
-        # residual = x
-        # state = self.attn(self.norm(x.transpose(1, 2)), states, states).transpose(1, 2)
-        # state = residual + self.dropout(state)  # b,kernel,n,do
-        return x
-
-
-class DSTGCMWOLG(nn.Module):
-    def __init__(self, dim_in, dim_out):
-        super(DSTGCMWOLG, self).__init__()
-        self.gcn = nn.Linear(dim_in, dim_out)
-    def forward(self, x, embeddings):
-        '''
-        :param x:
-            b,2,n,di
-        :param embeddings:
-            [(n,d),(b,2,d)]
-        :return:
-            b,2,n,do
-        '''
-        return self.gcn(x)
-
-class DSTGCMWODG(nn.Module):
-    def __init__(self, dim_in, dim_out, dim_embed, num_nodes, kernel):
-        super(DSTGCMWODG, self).__init__()
-        self.num_nodes = num_nodes
-        self.dim_embed = dim_embed
-        self.dim_out = dim_out
-        self.dim_in = dim_in
-        self.kernel = kernel
-        self.weights_pool = nn.Parameter(torch.FloatTensor(dim_embed, 2, dim_in, dim_out))  # [D, C, F]
-        self.bias_pool = nn.Parameter(torch.FloatTensor(dim_embed, dim_out))  # [D, F]
-        import numpy as np
-        # self.norm = nn.LayerNorm(dim_embed, eps=1e-12)
-        # self.drop = nn.Dropout(0.1)
-        self.graph = torch.tensor(np.load("./dataset/Railway01/Railway01.npy").astype(float)).float()
-
-    def forward(self, x, embeddings):
-        '''
-        :param x:
-            b,2,n,di
-        :param embeddings:
-            [(n,d),(b,2,d)]
-        :return:
-            b,2,n,do
-        '''
-        node_embeddings, time_embeddings = embeddings[0], embeddings[1]
-        supports1 = torch.eye(self.num_nodes).to(x.device)  # n,n
-        # embedding = self.drop(
-            # self.norm(node_embeddings.unsqueeze(0).unsqueeze(0) + time_embeddings.unsqueeze(-2)))  # b,2,n,d
-        # supports2 = F.softmax(torch.matmul(embedding, embedding.transpose(-2, -1)), dim=-1)  # b,2,n,n
-        supports2 = self.graph.to(x.device)
-        supports2 = supports2.unsqueeze(0).unsqueeze(0).expand(x.shape[0], 2, x.shape[2], x.shape[2])
-        x_g1 = torch.einsum("nm,btmc->btnc", supports1, x)
-        x_g2 = torch.einsum("btnm,btmc->btnc", supports2, x)
-        x_g = torch.stack([x_g1, x_g2], dim=1)  # b,2,t,n,d
-        weights = torch.einsum('nd,dkio->nkio', node_embeddings, self.weights_pool)  # N, dim_in, dim_out
-        bias = torch.einsum('btd,do->bto', time_embeddings, self.bias_pool)  # b, t, o
-        x_g = x_g.permute(0, 2, 3, 1, 4)  # B, t, n, k, i
-
-        st_gconv = torch.einsum('btnki,nkio->btno', x_g, weights) + bias.unsqueeze(-2)  # b, k, n, o
-        return st_gconv
+        residual = x
+        state = self.attn(self.norm(x.transpose(1, 2)), states, states).transpose(1, 2)
+        state = residual + self.dropout(state)  # b,kernel,n,do
+        return state
 
 
 class DSTGCM(nn.Module):

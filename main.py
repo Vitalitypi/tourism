@@ -144,7 +144,7 @@ elif args1.dataset[:4].lower()=='rail':
                             args.val_ratio,args.test_ratio,args.in_steps,args.out_steps)
 elif args1.dataset[:4].lower()=='tour':
     train_loader, val_loader, test_loader, scaler = get_dataloader_tourism(args1.dataset,args.batch_size,
-                            args.val_ratio,args.test_ratio,args.in_steps,args.out_steps)
+                            args.val_ratio,args.test_ratio,args.in_steps,args.out_steps,args.periods)
 #init loss function, optimizer
 if args.loss_func == 'mask_mae':
     loss_generator = masked_mae_loss(scaler, mask_value=0.0)

@@ -57,35 +57,24 @@ def get_dataloader_tourism(dataset, batch_size=64, val_ratio=0.2, test_ratio=0.2
     # data = np.concatenate([data,time_features[...,:2]],axis=-1)
 
     # normalize data(only normalize the first dimension data)
-    log_data = np.log1p(data[..., 0])
-    mean = log_data.mean()      # ≈ 6.5
-    std = log_data.std()        # ≈ 1.8
-    scaler = StandardLogScaler(mean, std)
-    data[..., 0] = scaler.transform(data[..., 0])
-    data[..., 1] = data[..., 1]/periods
-    # 景点容量
-    # capacity = np.load('./dataset/{}/{}.npz'.format(dataset, dataset))['capacity']#(n)
-    # capacity = capacity.astype(np.float32)
-    # # 处理 4 个 0 值：用非零中位数填充
-    # median_cap = np.median(capacity[capacity > 0])
-    # capacity_clean = np.where(capacity == 0, median_cap, capacity)
-    # # log1p 归一化
-    # cap_norm = (np.log1p(capacity_clean) - np.log1p(capacity_clean).mean()) / np.log1p(capacity_clean).std()
-    # # 堆叠到 (4032, 283, 3) -> (4032, 283, 4)
-    # cap_feature = cap_norm.reshape(1, data.shape[1], 1).repeat(data.shape[0], axis=0)
-    # # concatenate all data
-    # data = np.concatenate([data,cap_feature],axis=-1)
-    # # 景点指数
-    # wxindex = np.load('./dataset/{}/{}.npz'.format(dataset, dataset))['wxindex'][:,:,:2]#(n)
-    # wxindex = wxindex.astype(np.float32)
-    # # 归一化
-    # wxindex_norm = (wxindex - wxindex.mean()) / wxindex.std()
-    # # 堆叠到 (4032, 283, 4) -> (4032, 283, 6)
-    # data = np.concatenate([data, wxindex_norm],axis=-1)
-
-    # spilit dataset by days or by ratio
+    # ========== 1. 先在原始尺度切分（顺序前提） ==========
     data_train, data_val, data_test = split_data_by_ratio(data, val_ratio, test_ratio)
-    # add time window [B, N, 1]
+
+    # ========== 2. 仅用训练集拟合 log1p 标准化的统计量 ==========
+    # 防御：若还有 -1 残留，log1p(-1) = -inf 会直接毒化 mean/std
+    assert (data_train[..., 0] >= 0).all(), "存在未填充的 -1，先完成缺失填充再拟合 scaler"
+
+    log_train = np.log1p(data_train[..., 0])   # 只碰训练段
+    mean = log_train.mean()                    # ≈ 6.5（现在只反映训练期分布）
+    std  = log_train.std()                     # ≈ 1.8
+    scaler = StandardLogScaler(mean, std)
+    
+
+    # ========== 3. 用同一组 mean/std 变换三段数据 ==========
+    for d in (data_train, data_val, data_test):
+        d[..., 0] = scaler.transform(d[..., 0])   # transform 内部做 log1p → 标准化
+        d[..., 1] = d[..., 1] / periods           # 时间特征是确定性缩放，无统计量，不涉及泄露
+    # ========== 4. 切窗（不变） ==========
     x_tra, y_tra = Add_Window_Horizon(data_train, in_steps, out_steps)
     x_val, y_val = Add_Window_Horizon(data_val, in_steps, out_steps)
     x_test, y_test = Add_Window_Horizon(data_test, in_steps, out_steps)

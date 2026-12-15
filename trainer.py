@@ -65,9 +65,9 @@ class Trainer(object):
             #data and target shape: B, T, N, F; output shape: B, T, N, F
             output = self.model(data)
             # data = data[..., :self.args.flow_dim]
-            if self.args.real_value:
-                output = self.scaler.inverse_transform(output)
-                label = self.scaler.inverse_transform(label)
+            # if self.args.real_value:
+            #     output = self.scaler.inverse_transform(output)
+            #     label = self.scaler.inverse_transform(label)
 
             loss_G = self.loss_G(output.cuda(), label)
             loss_G.backward()
